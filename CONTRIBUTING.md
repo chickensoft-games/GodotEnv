@@ -2,11 +2,11 @@
 
 Thank you for your interest!
 
-The general development flow consists of opening the subfolder `GodotEnv` and changing the code up as needed, and then creating or updating tests in the `GodotEnv.Tests` folder. 
+The general development flow consists of opening the subfolder `GodotEnv` and changing the code up as needed, and then creating or updating tests in the `GodotEnv.Tests` folder.
 
 ## Prerequisites
 
-Ensure you have installed the [correct .NET version](https://dotnet.microsoft.com/en-us/download/dotnet/8.0), which currently is .NET 8. If you have `winget` and are developing on Windows, you can install the `Microsoft.DotNet.SDK.8` package [via the command line](https://learn.microsoft.com/en-us/dotnet/core/install/windows?WT.mc_id=dotnet-35129-website#install-with-windows-package-manager-winget).
+Ensure you have installed the [correct .NET version](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), which currently is .NET 10. If you have `winget` and are developing on Windows, you can install the `Microsoft.DotNet.SDK.8` package [via the command line](https://learn.microsoft.com/en-us/dotnet/core/install/windows?WT.mc_id=dotnet-35129-website#install-with-windows-package-manager-winget).
 
 ## Building the Project
 
