@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Chickensoft.GodotEnv.Common.Models;
 using CliFx;
 using CliFx.Attributes;
+using CliFx.Exceptions;
 using CliFx.Infrastructure;
 
 [Command("config", Description = "Manage godotenv configuration.")]
@@ -16,16 +17,10 @@ public class ConfigCommand : ICommand, ICliCommand
     ExecutionContext = executionContext;
   }
 
-  public ValueTask ExecuteAsync(IConsole console)
-  {
-    var log = ExecutionContext.CreateLog(console);
-    log.Print(string.Empty);
-    log.Warn("Please use a subcommand to manage configuration.");
-    log.Print(string.Empty);
-    log.Print("To see a list of available subcommands:");
-    log.Print(string.Empty);
-    log.Success("    godotenv config --help");
-    log.Print(string.Empty);
-    return new();
-  }
+  public ValueTask ExecuteAsync(IConsole console) =>
+    throw new CommandException(
+      "Please use a subcommand to manage configuration.",
+      exitCode: 0,
+      showHelp: true
+    );
 }
