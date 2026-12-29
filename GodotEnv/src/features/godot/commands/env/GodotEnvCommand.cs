@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 using Chickensoft.GodotEnv.Common.Models;
 using CliFx;
 using CliFx.Attributes;
+using CliFx.Exceptions;
 using CliFx.Infrastructure;
-using CliWrap;
 
 [Command(
   "godot env",
@@ -21,20 +21,10 @@ public class GodotEnvCommand : ICommand, ICliCommand
     ExecutionContext = context;
   }
 
-  public async ValueTask ExecuteAsync(IConsole console)
-  {
-    var log = ExecutionContext.CreateLog(console);
-
-    log.Print("");
-    log.Warn(
-      "Please use a subcommand to manage the Godot environment."
+  public ValueTask ExecuteAsync(IConsole console) =>
+    throw new CommandException(
+      "Please use a subcommand to manage the Godot environment.",
+      exitCode: 0,
+      showHelp: true
     );
-    log.Print("");
-    log.Print("To see a list of available subcommands:");
-    log.Print("");
-    log.Success("    godotenv godot env --help");
-    log.Print("");
-
-    await Task.CompletedTask;
-  }
 }
