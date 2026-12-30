@@ -13,10 +13,6 @@ on:
           - patch
         required: true
   workflow_call:
-    secrets:
-      NUGET_API_KEY:
-        description: "NuGet API Key"
-        required: true
     inputs:
       bump:
         description: "Version Bump Method"
@@ -27,6 +23,9 @@ jobs:
   publish:
     name: 📦 Publish
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: write
     steps:
       - name: 🧾 Checkout
         uses: actions/checkout@v7
@@ -84,6 +83,12 @@ jobs:
           # Use the .NET SDK from global.json in the root of the repository.
           global-json-file: global.json
 
+      - name: 🔑 Log in to Nuget
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: joannabanana
+
       - name: 📦 Publish
         run: |
           # build the package
@@ -95,4 +100,4 @@ jobs:
           echo "📦 Publishing package: $nuget_package"
 
           # publish the nuget package
-          dotnet nuget push "$nuget_package" --api-key "${{ secrets.NUGET_API_KEY }}" --source "https://api.nuget.org/v3/index.json" --skip-duplicate
+          dotnet nuget push "$nuget_package" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source "https://api.nuget.org/v3/index.json" --skip-duplicate
