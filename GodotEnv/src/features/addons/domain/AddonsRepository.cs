@@ -71,6 +71,15 @@ public interface IAddonsRepository
   /// <returns>Task that completes when the cache is prepared.</returns>
   Task PrepareCache(IAddon addon, string cacheName);
   /// <summary>
+  /// Ensures that a cached addon can replace the installed one. On Windows,
+  /// files that are being used by another process can't be overwritten.
+  /// </summary>
+  /// <param name="addon">Addon.</param>
+  /// <param name="cacheName">Name of the directory in the cache containing
+  /// the addon assets.</param>
+  /// <exception cref="IOException" />
+  void EnsureAddonIsNotInUse(IAddon addon, string cacheName);
+  /// <summary>
   /// Copies a cached addon to a project's addons installation directory.
   /// </summary>
   /// <param name="addon"></param>
@@ -293,17 +302,36 @@ public class AddonsRepository(
     }
   }
 
+  public void EnsureAddonIsNotInUse(IAddon addon, string cacheName)
+  {
+    if (SystemInfo.OSFamily != OSFamily.Windows)
+    { return; }
+
+    var addonPath = FileClient.Combine(Config.AddonsPath, addon.Name);
+    if (FileClient.IsDirectorySymlink(addonPath))
+    {
+      // Only the symlink itself will be replaced.
+      return;
+    }
+
+    var filesInUse = FileClient.FindFilesInUse(
+      GetCachedAddonSourcePath(addon, cacheName), addonPath
+    );
+    if (filesInUse.Count > 0)
+    {
+      throw new IOException(
+        $"Cannot replace addon {addon.Name} because some of its files are in " +
+        "use. Please close Godot and any other program using them and try " +
+        "again.\n" + string.Join("\n", filesInUse)
+      );
+    }
+  }
+
   public async Task InstallAddonFromCache(IAddon addon, string cacheName)
   {
-    var addonCachePath = GetCachedAddonPath(addon, cacheName);
     // copy addon from cache to installation location
     var projectShell = Computer.CreateShell(Config.ProjectPath);
-    var copyFromPath = addonCachePath;
-    var subfolder = addon.Subfolder;
-    if (subfolder != "/")
-    {
-      copyFromPath = FileClient.Combine(copyFromPath, subfolder);
-    }
+    var copyFromPath = GetCachedAddonSourcePath(addon, cacheName);
     // Add a trailing slash to the source directory we are copying from.
     // This is very important for rsync to copy correctly.
     // https://unix.stackexchange.com/a/178095
@@ -405,4 +433,12 @@ public class AddonsRepository(
     addon.IsZip
       ? FileClient.Combine(Config.CachePath, cacheName, addon.Hash)
       : FileClient.Combine(Config.CachePath, cacheName);
+
+  private string GetCachedAddonSourcePath(IAddon addon, string cacheName)
+  {
+    var addonCachePath = GetCachedAddonPath(addon, cacheName);
+    return addon.Subfolder == "/"
+      ? addonCachePath
+      : FileClient.Combine(addonCachePath, addon.Subfolder);
+  }
 }

@@ -190,6 +190,8 @@ public class AddonsInstaller : IAddonsInstaller
 
       // Checkout the correct branch from the correct cache.
       await AddonsRepo.PrepareCache(addon, cacheName);
+      // Make sure we can replace the addon before deleting any of it.
+      AddonsRepo.EnsureAddonIsNotInUse(addon, cacheName);
       // Delete any previously installation in the addons directory.
       await AddonsRepo.DeleteAddon(addon);
       // Copy the addon files from the cache to the addons directory.
