@@ -557,6 +557,75 @@ public class AddonsRepositoryTest
     cli.VerifyAll();
   }
 
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public void EnsureAddonIsNotInUseThrowsIfFilesAreInUseOnWindows(bool inUse)
+  {
+    var addon = TestData.Addon with { };
+    var addonPath = ADDONS_DIR + "/" + addon.Name;
+    var addonCachePath = CACHE_DIR + "/" + addon.Name;
+    var copyFromPath = addonCachePath + "/" + addon.Subfolder;
+
+    var subject = BuildSubject();
+    var systemInfo = subject.SystemInfo;
+    var repo = subject.Repo;
+    var client = subject.Client;
+
+    systemInfo.Setup(sys => sys.OSFamily).Returns(OSFamily.Windows);
+
+    client.Setup(c => c.Combine(ADDONS_DIR, addon.Name)).Returns(addonPath);
+    client.Setup(c => c.IsDirectorySymlink(addonPath)).Returns(false);
+    client.Setup(c => c.Combine(CACHE_DIR, addon.Name)).Returns(addonCachePath);
+    client.Setup(c => c.Combine(addonCachePath, addon.Subfolder))
+      .Returns(copyFromPath);
+    client.Setup(c => c.FindFilesInUse(copyFromPath, addonPath))
+      .Returns(inUse ? ["a.dll"] : []);
+
+    if (inUse)
+    {
+      Should.Throw<IOException>(
+        () => repo.EnsureAddonIsNotInUse(addon, addon.Name)
+      ).Message.ShouldContain("a.dll");
+    }
+    else
+    {
+      repo.EnsureAddonIsNotInUse(addon, addon.Name);
+    }
+
+    client.VerifyAll();
+  }
+
+  [Fact]
+  public void EnsureAddonIsNotInUseIgnoresSymlinkOnWindows()
+  {
+    var addon = TestData.Addon with { };
+    var addonPath = ADDONS_DIR + "/" + addon.Name;
+
+    var subject = BuildSubject();
+    var client = subject.Client;
+
+    subject.SystemInfo.Setup(sys => sys.OSFamily).Returns(OSFamily.Windows);
+    client.Setup(c => c.Combine(ADDONS_DIR, addon.Name)).Returns(addonPath);
+    client.Setup(c => c.IsDirectorySymlink(addonPath)).Returns(true);
+
+    subject.Repo.EnsureAddonIsNotInUse(addon, addon.Name);
+
+    client.Verify(
+      c => c.FindFilesInUse(It.IsAny<string>(), It.IsAny<string>()), Times.Never
+    );
+  }
+
+  [Fact]
+  public void EnsureAddonIsNotInUseDoesNothingOnUnix()
+  {
+    var subject = BuildSubject();
+
+    subject.Repo.EnsureAddonIsNotInUse(TestData.Addon, TestData.Addon.Name);
+
+    subject.Client.VerifyNoOtherCalls();
+  }
+
   [Fact]
   public async Task InstallAddonFromCacheCopiesCachedAddonToAddonsPath()
   {

@@ -1,6 +1,7 @@
 namespace Chickensoft.GodotEnv.Tests;
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Chickensoft.GodotEnv.Common.Clients;
@@ -232,6 +233,63 @@ public class AddonsInstallerTest
     addonsRepo.VerifyAll();
     addonsFileRepo.VerifyAll();
     addonGraph.VerifyAll();
+  }
+
+  [Fact]
+  public async Task DoesNotDeleteAddonThatIsInUse()
+  {
+    var addonsRepo = new Mock<IAddonsRepository>();
+    var addonsFileRepo = new Mock<IAddonsFileRepository>();
+
+    var entry = new AddonsFileEntry
+    {
+      Url = "https://github.com/chickensoft-games/addon",
+    };
+    var addon = entry.ToAddon(
+      name: "addon", resolvedUrl: entry.Url, addonsFilePath: ""
+    );
+
+    var addonsFilePath = "";
+    addonsFileRepo.Setup(repo => repo.LoadAddonsFile(
+      "/", out addonsFilePath, null
+    )).Returns(new AddonsFile(addons: new() { ["addon"] = entry }));
+    addonsFileRepo.Setup(repo => repo.LoadAddonsFile(
+      "/.addons/addon", out addonsFilePath, null
+    )).Returns(new AddonsFile());
+
+    addonsRepo.Setup(repo => repo.ResolveUrl(entry, "/")).Returns(entry.Url);
+    addonsRepo.Setup(
+      repo => repo.CacheAddon(
+        addon,
+        addon.Name,
+        It.IsAny<IProgress<DownloadProgress>>(),
+        It.IsAny<IProgress<double>>(),
+        It.IsAny<CancellationToken>()
+      )
+    ).Returns(Task.FromResult("/.addons/addon"));
+    addonsRepo
+      .Setup(repo => repo.EnsureAddonIsNotInUse(addon, addon.Name))
+      .Throws(new IOException("in use"));
+
+    var installer = new AddonsInstaller(
+      addonsFileRepo.Object, addonsRepo.Object, new AddonGraph()
+    );
+
+    await Should.ThrowAsync<IOException>(
+      async () => await installer.Install(
+        "/",
+        null,
+        (@event) => { },
+        (addon, progress) => { },
+        (addon, progress) => { },
+        new CancellationToken()
+      )
+    );
+
+    addonsRepo.VerifyAll();
+    addonsRepo.Verify(
+      repo => repo.DeleteAddon(It.IsAny<IAddon>()), Times.Never
+    );
   }
 
   [Fact]

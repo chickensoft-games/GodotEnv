@@ -151,6 +151,17 @@ public interface IFileClient
   Task CopyBulk(IShell shell, string source, string destination);
 
   /// <summary>
+  /// Finds files that <see cref="CopyBulk" /> would fail to overwrite on
+  /// Windows because another process is using them (e.g., a GDExtension library
+  /// loaded by a running project). Files that are already up-to-date are not
+  /// included, since they don't need to be overwritten.
+  /// </summary>
+  /// <param name="source">Source directory path to be copied.</param>
+  /// <param name="destination">Destination directory path.</param>
+  /// <returns>Full paths of the files in the destination directory.</returns>
+  List<string> FindFilesInUse(string source, string destination);
+
+  /// <summary>
   /// Given a list of possible file names and a project path, return the first
   /// file that exists.
   /// </summary>
@@ -353,6 +364,9 @@ public interface IFileClient
 /// <summary>File system operations client.</summary>
 public class FileClient : IFileClient
 {
+  // Windows error code for a file that is being used by another process.
+  private const int ERROR_SHARING_VIOLATION = unchecked((int)0x80070020);
+
   public ISystemInfo SystemInfo { get; }
   public IFileSystem Files { get; }
   public IComputer Computer { get; }
@@ -553,14 +567,19 @@ public class FileClient : IFileClient
   {
     if (SystemInfo.OSFamily == OSFamily.Windows)
     {
+      // By default, robocopy retries files it can't copy a million times and
+      // waits 30 seconds between each retry, which looks like a hang.
+      // The remaining flags limit its output to errors.
       var result = await shell.RunUnchecked(
-        "robocopy", source, destination, "/e", "/xd", ".git"
+        "robocopy", source, destination, "/e", "/xd", ".git", "/r:3", "/w:1",
+        "/njh", "/njs", "/ndl", "/nfl", "/np"
       );
       if (result.ExitCode >= 8)
       {
         // Robocopy has non-traditional exit codes
         throw new IOException(
-          $"Failed to copy `{source}` to `{destination}`"
+          $"Failed to copy `{source}` to `{destination}`" +
+          "\n" + result.StandardOutput
         );
       }
     }
@@ -569,6 +588,61 @@ public class FileClient : IFileClient
       await shell.Run(
         "rsync", "-av", source, destination, "--exclude", ".git"
       );
+    }
+  }
+
+  public List<string> FindFilesInUse(string source, string destination)
+  {
+    if (!DirectoryExists(source) || !DirectoryExists(destination))
+    { return []; }
+
+    var filesInUse = new List<string>();
+    var files = Files.DirectoryInfo.New(source)
+      .EnumerateFiles("*", SearchOption.AllDirectories);
+
+    foreach (var file in files)
+    {
+      var relativePath = Files.Path.GetRelativePath(source, file.FullName);
+      if (relativePath.Split(Separator).Contains(".git"))
+      { continue; }
+
+      var existing = Files.FileInfo.New(
+        Files.Path.Combine(destination, relativePath)
+      );
+      // Robocopy skips files that have the same size and modified time.
+      var needsOverwrite = existing.Exists && (
+        existing.Length != file.Length ||
+        existing.LastWriteTimeUtc != file.LastWriteTimeUtc
+      );
+      if (needsOverwrite && IsFileInUse(existing.FullName))
+      {
+        filesInUse.Add(existing.FullName);
+      }
+    }
+
+    return filesInUse;
+  }
+
+  private bool IsFileInUse(string path)
+  {
+    try
+    {
+      using var stream = Files.File.Open(
+        path,
+        FileMode.Open,
+        FileAccess.Write,
+        FileShare.ReadWrite | FileShare.Delete
+      );
+      return false;
+    }
+    catch (IOException e) when (e.HResult == ERROR_SHARING_VIOLATION)
+    {
+      return true;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+      // Can't be opened for some other reason (e.g., it is read-only).
+      return false;
     }
   }
 

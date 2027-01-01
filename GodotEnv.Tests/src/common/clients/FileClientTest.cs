@@ -352,7 +352,8 @@ public class FileClientTest
 
     cli.RunsUnchecked(
       "/", new ProcessResult(0),
-      "robocopy", "a", "b", "/e", "/xd", ".git"
+      "robocopy", "a", "b", "/e", "/xd", ".git", "/r:3", "/w:1",
+      "/njh", "/njs", "/ndl", "/nfl", "/np"
     );
 
     var computer = new Mock<IComputer>();
@@ -405,8 +406,9 @@ public class FileClientTest
     var shell = cli.CreateShell("/");
 
     cli.RunsUnchecked(
-      "/", new ProcessResult(8),
-      "robocopy", "a", "b", "/e", "/xd", ".git"
+      "/", new ProcessResult(8, StandardOutput: "ERROR 32 Copying File a.dll"),
+      "robocopy", "a", "b", "/e", "/xd", ".git", "/r:3", "/w:1",
+      "/njh", "/njs", "/ndl", "/nfl", "/np"
     );
 
     var computer = new Mock<IComputer>();
@@ -414,11 +416,59 @@ public class FileClientTest
       systemInfo, fs.Object, computer.Object, new Mock<IProcessRunner>().Object
     );
 
-    await Should.ThrowAsync<IOException>(
+    var ex = await Should.ThrowAsync<IOException>(
       async () => await client.CopyBulk(shell.Object, "a", "b")
     );
+    ex.Message.ShouldContain("ERROR 32 Copying File a.dll");
 
     cli.VerifyAll();
+  }
+
+  [Fact]
+  public void FindFilesInUseFindsOnlyFilesThatCannotBeOverwritten()
+  {
+    var time = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    MockFileData mockFile(string contents, FileShare share = FileShare.ReadWrite)
+      => new(contents) { LastWriteTime = time, AllowedFileShare = share };
+
+    var fs = new MockFileSystem(new Dictionary<string, MockFileData> {
+      { "/src/.git/index", mockFile("new index") },
+      { "/src/plugin.cfg", mockFile("new config") },
+      { "/src/added.gd", mockFile("added") },
+      { "/src/bin/changed.dll", mockFile("new library") },
+      { "/src/bin/unchanged.dll", mockFile("library") },
+      { "/dst/.git/index", mockFile("index", FileShare.None) },
+      { "/dst/plugin.cfg", mockFile("config") },
+      { "/dst/bin/changed.dll", mockFile("library", FileShare.None) },
+      { "/dst/bin/unchanged.dll", mockFile("library", FileShare.None) },
+      { "/dst/bin/~changed.dll", mockFile("library", FileShare.None) },
+    });
+    var client = new FileClient(
+      new MockSystemInfo(OSType.Windows, CpuArch.X64),
+      fs,
+      new Mock<IComputer>().Object,
+      new Mock<IProcessRunner>().Object
+    );
+
+    client.FindFilesInUse("/src/", "/dst")
+      .ShouldBe([fs.Path.GetFullPath("/dst/bin/changed.dll")]);
+    fs.File.ReadAllText("/dst/plugin.cfg").ShouldBe("config");
+  }
+
+  [Fact]
+  public void FindFilesInUseFindsNothingIfDestinationDoesNotExist()
+  {
+    var fs = new MockFileSystem(new Dictionary<string, MockFileData> {
+      { "/src/plugin.cfg", new MockFileData("config") },
+    });
+    var client = new FileClient(
+      new MockSystemInfo(OSType.Windows, CpuArch.X64),
+      fs,
+      new Mock<IComputer>().Object,
+      new Mock<IProcessRunner>().Object
+    );
+
+    client.FindFilesInUse("/src/", "/dst").ShouldBeEmpty();
   }
 
   [Fact]
